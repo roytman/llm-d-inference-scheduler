@@ -904,6 +904,28 @@ func TestGRPCFailureEjectsAtEndOfStream(t *testing.T) {
 	require.Equal(t, []string{"a", "b"}, filter(), "the ejection ends after ejectionDuration")
 }
 
+// An error item on SGLang's gRPC route fails the request while its grpc-status
+// stays OK. The end-of-stream :status names the item's status, which counts in
+// place of the grpc-status.
+func TestGRPCErrorItemEjectsAtEndOfStream(t *testing.T) {
+	f, _ := newTestFilter(t, parameters{})
+	candidates := []fwksched.Endpoint{endpoint("a", nil), endpoint("b", nil)}
+
+	for range 5 {
+		f.ResponseBody(context.Background(), nil,
+			&fwkrh.Response{
+				Headers: map[string]string{
+					reqcommon.PseudoHeaderStatus: "502",
+					reqcommon.HeaderContentType:  grpcframe.MediaType,
+					grpcframe.HeaderStatus:       grpcframe.StatusOK,
+				},
+				EndOfStream: true,
+			},
+			&fwkdl.EndpointMetadata{ID: id("b")})
+	}
+	assert.Equal(t, []string{"a"}, names(f.Filter(context.Background(), nil, candidates)))
+}
+
 // A gRPC response's headers carry :status 200 whatever the stream's outcome,
 // and the grpc-status of a trailers-only response is final only once the
 // stream ends, so header delivery charges neither a failure nor a reset.

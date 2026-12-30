@@ -385,12 +385,14 @@ func (f *EndpointHealthFilter) ResponseBodyEndOfStreamOnly() bool {
 // health, and counts a gRPC or event-stream response's status toward its
 // response health once the stream ended. A gRPC status is the grpc-status the
 // headers or the trailers carried, mapped to the HTTP status it corresponds
-// to. A gRPC stream that ended without a status the EPP could see, such as a
-// disconnect before the trailers arrived, counts nothing toward response
-// health. An event stream's status is the end-of-stream :status, which names
-// the status of the error event a failed stream carried. An event stream cut
-// short after its headers counts only an error status, so an aborted stream
-// does not reset the endpoint's failure run.
+// to, unless the end-of-stream :status is a 4xx or 5xx: that names the status
+// of an error item on SGLang's gRPC route, whose grpc-status can stay OK, and
+// counts instead. A gRPC stream that ended without a status the EPP could
+// see, such as a disconnect before the trailers arrived, counts nothing toward
+// response health. An event stream's status is the end-of-stream :status,
+// which names the status of the error event a failed stream carried. An event
+// stream cut short after its headers counts only an error status, so an
+// aborted stream does not reset the endpoint's failure run.
 func (f *EndpointHealthFilter) ResponseBody(ctx context.Context, request *fwksched.InferenceRequest,
 	response *fwkrh.Response, targetEndpoint *fwkdl.EndpointMetadata) {
 	if response == nil {
@@ -402,6 +404,10 @@ func (f *EndpointHealthFilter) ResponseBody(ctx context.Context, request *fwksch
 	}
 	switch {
 	case grpcResponse(response.Headers):
+		if code, ok := responseStatus(response.Headers); ok && code >= http.StatusBadRequest {
+			f.observeResponseStatus(ctx, request, response, targetEndpoint, code)
+			return
+		}
 		grpcStatus := response.Headers[grpcframe.HeaderStatus]
 		if grpcStatus == "" {
 			return
